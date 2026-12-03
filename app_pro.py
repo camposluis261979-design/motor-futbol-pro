@@ -32,7 +32,7 @@ def descargar_y_procesar_liga(slug):
     entries = [e for ch in data.get("children", []) for e in ch.get("standings", {}).get("entries", [])]
     filas_local, filas_visita, pj_max = [], [], 1
     for item in entries:
-        eq = item["team"]["displayName"]
+        eq = item["team"]["displayName"]; tid = item["team"]["id"]
         stats = {s["name"]: s.get("value", 0) for s in item["stats"]}
         pj = max(stats.get("gamesPlayed", 1), 1)
         pj_max = max(pj_max, int(pj))
@@ -47,7 +47,10 @@ def descargar_y_procesar_liga(slug):
         filas_local.append([eq, gf_l, ga_l, 4.5, 4.0, round(3.1+gf_l*1.1,2), round(3.2+ga_l*0.9,2), 12.0, 11.0, gf_l, ga_l, 2.0, 2.1, 11.0, 11.0, jer, rac])
         filas_visita.append([eq, gf_v, ga_v, 4.0, 4.5, round(2.8+gf_v*1.0,2), round(3.4+ga_v*0.9,2), 11.0, 12.0, gf_v, ga_v, 2.3, 2.0, 11.0, 11.0, jer, rac])
     cols = ["Equipo","GF_J","GC_J","TirosP_F","TirosP_C","CK_F","CK_C","Rem_F","Rem_C","xG_F","xG_C","Tarj_Prop","Tarj_Riv","Fls_Com","Fls_Rec","JERARQUIA","RACHA_GOL"]
-    return pd.DataFrame(filas_local, columns=cols), pd.DataFrame(filas_visita, columns=cols), pj_max
+    ids_map = {item["team"]["displayName"]: item["team"]["id"] for item in entries}
+    st.session_state["ids_equipos"] = ids_map
+    st.session_state["slug_actual"] = slug
+    return pd.DataFrame(filas_local, columns=cols), pd.DataFrame(filas_visita, columns=cols), pj_max, ids_map
 
 st.sidebar.header("📡 Fuente de Datos")
 modo = st.sidebar.radio("Selecciona cómo cargar estadísticas:", ["🌐 Descarga Automática Web (En Vivo)", "📂 Subir Archivo Excel (.xlsx / .xlsm)"])
@@ -58,7 +61,7 @@ if modo == "🌐 Descarga Automática Web (En Vivo)":
     if st.sidebar.button("Actualizar Datos", type="primary"): pass
 
     try:
-        bd_local, bd_visita, jj = descargar_y_procesar_liga(LIGAS_WEB[liga_sel])
+        bd_local, bd_visita, jj, ids_map = descargar_y_procesar_liga(LIGAS_WEB[liga_sel])
         st.sidebar.success(f"✅ {liga_sel}: {jj} jornadas procesadas")
         buf = io.BytesIO()
         with pd.ExcelWriter(buf, engine="openpyxl") as w:
@@ -76,6 +79,27 @@ else:
         if "PLANTELES" in xls.sheet_names:
             planteles = pd.read_excel(arch, sheet_name="PLANTELES")
 
+@st.cache_data(ttl=3600)
+def obtener_plantel_web(slug, team_id, nombre_eq):
+    url = "https://" + "site" + "." + "api" + "." + "espn" + "." + "com/apis/site/v2/sports/soccer/" + slug + "/teams/" + str(team_id) + "?enable=roster"
+    resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=15)
+    resp.raise_for_status()
+    data = resp.json()
+    filas = []
+    lista_ath = data.get("team", {}).get("athletes", []) or data.get("athletes", [])
+    for jug in lista_ath:
+        nom = jug.get("displayName", "Jugador")
+        pos = jug.get("position", {}).get("abbreviation", "JUG") if isinstance(jug.get("position"), dict) else "JUG"
+        edad = jug.get("age", 25)
+        apps = sum(float(s.get("value", 0)) for cat in jug.get("statistics", {}).get("splits", {}).get("categories", []) for s in cat.get("stats", []) if s.get("name") == "appearances"); base_r = 6.5 + min(2.4, apps * 0.14) - (0.35 if pos == "G" and len(filas) > 0 else 0)
+        if isinstance(edad, (int, float)) and 23 <= edad <= 31:
+            base_r += 0.20
+        rating = round(min(9.2, max(6.3, base_r)), 2)
+        filas.append({"Equipo": nombre_eq, "Jugador": f"{nom} ({pos})", "Posicion": pos, "Rating": rating})
+    df_p = pd.DataFrame(filas)
+    if not df_p.empty:
+        df_p = df_p.sort_values(by="Rating", ascending=False).reset_index(drop=True)
+    return df_p
 if bd_local is not None and bd_visita is not None:
     equipos = bd_local.iloc[:, 0].tolist()
     st.sidebar.header("⚙️ Parámetros del Partido")
@@ -84,8 +108,16 @@ if bd_local is not None and bd_visita is not None:
     tarj_arb = st.sidebar.number_input("Prom. Tarjetas Árbitro", value=4.20, step=0.10)
     prom_liga_calc = float((bd_local.iloc[:,11].mean() + bd_local.iloc[:,12].mean() + bd_visita.iloc[:,11].mean() + bd_visita.iloc[:,12].mean()) / 2)
     tarj_lig = st.sidebar.number_input("Prom. Tarjetas Liga (Auto)", value=round(prom_liga_calc, 2), step=0.10)
-    tipo = st.sidebar.selectbox("Tipo de Partido", ["Normal", "Derbi / Clásico", "Eliminación / Vuelta"])
+    tipo = st.sidebar.selectbox("Tipo de Partido", ["Normal", "Derbi / Clásico", "Eliminación (Ida)", "Eliminación (Vuelta)"])
 
+    if planteles is None and modo == "🌐 Descarga Automática Web (En Vivo)":
+        try:
+            pl_l = obtener_plantel_web(LIGAS_WEB[liga_sel], ids_map.get(local, ""), local)
+            pl_v = obtener_plantel_web(LIGAS_WEB[liga_sel], ids_map.get(visita, ""), visita)
+            if not pl_l.empty or not pl_v.empty:
+                planteles = pd.concat([pl_l, pl_v], ignore_index=True)
+        except Exception as err_p:
+            st.warning(f"No se pudieron cargar planteles: {err_p}")
     fl, fv = 1.0, 1.0
     if planteles is not None:
         ce, cj, cr = planteles.columns[0], planteles.columns[1], planteles.columns[3]
@@ -95,12 +127,20 @@ if bd_local is not None and bd_visita is not None:
             jl = planteles[planteles[ce] == local]
             if not jl.empty:
                 sl = st.multiselect(f"Titulares {local}", jl[cj].tolist(), default=jl[cj].tolist()[:11])
-                if sl: fl = jl[jl[cj].isin(sl)][cr].mean() / jl[cr].nlargest(11).mean()
+                if sl:
+                    rat_act_l = jl[jl[cj].isin(sl)][cr].mean()
+                    rat_id_l = jl[cr].nlargest(11).mean()
+                    fl = rat_act_l / rat_id_l
+                    st.caption(f"Rating XI: **{rat_act_l:.2f}** vs Ideal: **{rat_id_l:.2f}** | Factor: **{fl:.3f}**")
         with c2:
             jv = planteles[planteles[ce] == visita]
             if not jv.empty:
                 sv = st.multiselect(f"Titulares {visita}", jv[cj].tolist(), default=jv[cj].tolist()[:11])
-                if sv: fv = jv[jv[cj].isin(sv)][cr].mean() / jv[cr].nlargest(11).mean()
+                if sv:
+                    rat_act_v = jv[jv[cj].isin(sv)][cr].mean()
+                    rat_id_v = jv[cr].nlargest(11).mean()
+                    fv = rat_act_v / rat_id_v
+                    st.caption(f"Rating XI: **{rat_act_v:.2f}** vs Ideal: **{rat_id_v:.2f}** | Factor: **{fv:.3f}**")
 
     rl, rv = bd_local[bd_local.iloc[:,0]==local].iloc[0], bd_visita[bd_visita.iloc[:,0]==visita].iloc[0]
     pgf_l, pga_l = bd_local.iloc[:,1].mean(), bd_local.iloc[:,2].mean()
@@ -121,7 +161,7 @@ if bd_local is not None and bd_visita is not None:
     if bd_local.shape[1] >= 17:
         if rl.iloc[15]==-1 or rl.iloc[16]==0: lg_l *= 0.80
         if rv.iloc[15]==-1 or rv.iloc[16]==0: lg_v *= 0.80
-    if tipo == "Eliminación / Vuelta":
+    if tipo == "Eliminación (Vuelta)":
         lg_l *= 1.12; lg_v *= 1.12
     pck_l, pckc_l = bd_local.iloc[:,5].mean(), bd_local.iloc[:,6].mean()
     pck_v, pckc_v = bd_visita.iloc[:,5].mean(), bd_visita.iloc[:,6].mean()
@@ -132,20 +172,20 @@ if bd_local is not None and bd_visita is not None:
 
     atq_ck_l = 0.7*(rl.iloc[5]/pck_l) + 0.2*(rl.iloc[7]/prem_l) + 0.1*(rl.iloc[3]/ptp_l)
     def_ck_v = 0.7*(rv.iloc[6]/pckc_v) + 0.2*(rv.iloc[8]/premc_v) + 0.1*(rv.iloc[4]/ptpc_v)
-    mult_ck_l = 1.08 if tipo == "Derbi / Clásico" else (1.18 if tipo == "Eliminación / Vuelta" else 1.0)
+    mult_ck_l = 1.08 if tipo == "Derbi / Clásico" else (1.16 if tipo == "Eliminación (Vuelta)" else (1.06 if tipo == "Eliminación (Ida)" else 1.0))
     lck_l = atq_ck_l * def_ck_v * pck_l * mult_ck_l
 
     atq_ck_v = 0.7*(rv.iloc[5]/pck_v) + 0.2*(rv.iloc[7]/prem_v) + 0.1*(rv.iloc[3]/ptp_v)
     def_ck_l = 0.7*(rl.iloc[6]/pckc_l) + 0.2*(rl.iloc[8]/premc_l) + 0.1*(rl.iloc[4]/ptpc_l)
     jer_v = rv.iloc[15] if bd_visita.shape[1] >= 16 else 0
-    mult_ck_v = 1.08 if tipo == "Derbi / Clásico" else (1.18 if (tipo == "Eliminación / Vuelta" or jer_v == 1) else 1.0)
+    mult_ck_v = 1.08 if tipo == "Derbi / Clásico" else (1.18 if (tipo == "Eliminación (Vuelta)" or jer_v == 1) else (1.06 if tipo == "Eliminación (Ida)" else 1.0))
     lck_v = atq_ck_v * def_ck_l * pck_v * mult_ck_v
     ptp_t_l, ptr_t_l = bd_local.iloc[:,11].mean(), bd_local.iloc[:,12].mean()
     ptp_t_v, ptr_t_v = bd_visita.iloc[:,11].mean(), bd_visita.iloc[:,12].mean()
     pflc_l, pflr_l = bd_local.iloc[:,13].mean(), bd_local.iloc[:,14].mean()
     pflc_v, pflr_v = bd_visita.iloc[:,13].mean(), bd_visita.iloc[:,14].mean()
 
-    mult_t = 1.08 if "Derbi" in tipo else (1.12 if "Elimin" in tipo else 1.0)
+    mult_t = 1.08 if "Derbi" in tipo else (1.12 if "Vuelta" in tipo else (1.08 if "Ida" in tipo else 1.0))
     fac_arb = tarj_arb / tarj_lig
 
     lt_l = (0.75*(rl.iloc[11]/ptp_t_l) + 0.25*(rl.iloc[13]/pflc_l)) * (0.75*(rv.iloc[12]/ptr_t_v) + 0.25*(rv.iloc[14]/pflr_v)) * ptp_t_l * fac_arb * mult_t
@@ -283,6 +323,15 @@ try:
             col_g2.metric("🏆 Efectividad Real Histórica", f"{efectividad:.1f}%", f"{ganados} ganados de {len(resueltos)} resueltos")
 except FileNotFoundError:
     st.caption("Aún no tienes picks guardados en tu bitácora. Agrega partidos a tu mesa y presiona 'Guardar en Bitácora'.")
+
+
+
+
+
+
+
+
+
 
 
 
