@@ -104,24 +104,52 @@ if bd_local is not None and bd_visita is not None:
     rl, rv = bd_local[bd_local.iloc[:,0]==local].iloc[0], bd_visita[bd_visita.iloc[:,0]==visita].iloc[0]
     pgf_l, pga_l = bd_local.iloc[:,1].mean(), bd_local.iloc[:,2].mean()
     pgf_v, pga_v = bd_visita.iloc[:,1].mean(), bd_visita.iloc[:,2].mean()
-    lg_l = (rl.iloc[1]/pgf_l)*(rv.iloc[2]/pga_v)*pgf_l*((fl/fv)**2)
-    lg_v = (rv.iloc[1]/pgf_v)*(rl.iloc[2]/pga_l)*pgf_v*((fv/fl)**2)
+    ptpf_l, ptpc_l = bd_local.iloc[:,3].mean(), bd_local.iloc[:,4].mean()
+    ptpf_v, ptpc_v = bd_visita.iloc[:,3].mean(), bd_visita.iloc[:,4].mean()
+    pxgf_l, pxgc_l = bd_local.iloc[:,9].mean(), bd_local.iloc[:,10].mean()
+    pxgf_v, pxgc_v = bd_visita.iloc[:,9].mean(), bd_visita.iloc[:,10].mean()
+
+    atq_g_l = 0.75*(rl.iloc[1]/pgf_l) + 0.15*(rl.iloc[3]/ptpf_l) + 0.10*(rl.iloc[9]/pxgf_l)
+    def_g_v = 0.75*(rv.iloc[2]/pga_v) + 0.15*(rv.iloc[4]/ptpc_v) + 0.10*(rv.iloc[10]/pxgc_v)
+    lg_l = atq_g_l * def_g_v * pgf_l * ((fl/fv)**2)
+
+    atq_g_v = 0.75*(rv.iloc[1]/pgf_v) + 0.15*(rv.iloc[3]/ptpf_v) + 0.10*(rv.iloc[9]/pxgf_v)
+    def_g_l = 0.75*(rl.iloc[2]/pga_l) + 0.15*(rl.iloc[4]/ptpc_l) + 0.10*(rl.iloc[10]/pxgc_l)
+    lg_v = atq_g_v * def_g_l * pgf_v * ((fv/fl)**2)
+
     if bd_local.shape[1] >= 17:
         if rl.iloc[15]==-1 or rl.iloc[16]==0: lg_l *= 0.80
         if rv.iloc[15]==-1 or rv.iloc[16]==0: lg_v *= 0.80
-    if tipo == "Eliminación / Vuelta": lg_l *= 1.12; lg_v *= 1.12
-
+    if tipo == "Eliminación / Vuelta":
+        lg_l *= 1.12; lg_v *= 1.12
     pck_l, pckc_l = bd_local.iloc[:,5].mean(), bd_local.iloc[:,6].mean()
     pck_v, pckc_v = bd_visita.iloc[:,5].mean(), bd_visita.iloc[:,6].mean()
-    lck_l = (rl.iloc[5]/pck_l)*(rv.iloc[6]/pckc_v)*pck_l
-    lck_v = (rv.iloc[5]/pck_v)*(rl.iloc[6]/pckc_l)*pck_v
-    if tipo == "Derbi / Clásico": lck_l *= 1.38; lck_v *= 1.38
-    elif tipo == "Eliminación / Vuelta": lck_l *= 1.22; lck_v *= 1.22
+    prem_l, premc_l = bd_local.iloc[:,7].mean(), bd_local.iloc[:,8].mean()
+    prem_v, premc_v = bd_visita.iloc[:,7].mean(), bd_visita.iloc[:,8].mean()
+    ptp_l, ptpc_l = bd_local.iloc[:,3].mean(), bd_local.iloc[:,4].mean()
+    ptp_v, ptpc_v = bd_visita.iloc[:,3].mean(), bd_visita.iloc[:,4].mean()
 
-    lt = (rl.iloc[11] + rv.iloc[11]) * (tarj_arb / tarj_lig)
-    if tipo == "Derbi / Clásico": lt *= 1.18
-    elif tipo == "Eliminación / Vuelta": lt *= 1.12
+    atq_ck_l = 0.7*(rl.iloc[5]/pck_l) + 0.2*(rl.iloc[7]/prem_l) + 0.1*(rl.iloc[3]/ptp_l)
+    def_ck_v = 0.7*(rv.iloc[6]/pckc_v) + 0.2*(rv.iloc[8]/premc_v) + 0.1*(rv.iloc[4]/ptpc_v)
+    mult_ck_l = 1.32 if tipo == "Derbi / Clásico" else (1.18 if tipo == "Eliminación / Vuelta" else 1.0)
+    lck_l = atq_ck_l * def_ck_v * pck_l * mult_ck_l
 
+    atq_ck_v = 0.7*(rv.iloc[5]/pck_v) + 0.2*(rv.iloc[7]/prem_v) + 0.1*(rv.iloc[3]/ptp_v)
+    def_ck_l = 0.7*(rl.iloc[6]/pckc_l) + 0.2*(rl.iloc[8]/premc_l) + 0.1*(rl.iloc[4]/ptpc_l)
+    jer_v = rv.iloc[15] if bd_visita.shape[1] >= 16 else 0
+    mult_ck_v = 1.32 if tipo == "Derbi / Clásico" else (1.18 if (tipo == "Eliminación / Vuelta" or jer_v == 1) else 1.0)
+    lck_v = atq_ck_v * def_ck_l * pck_v * mult_ck_v
+    ptp_t_l, ptr_t_l = bd_local.iloc[:,11].mean(), bd_local.iloc[:,12].mean()
+    ptp_t_v, ptr_t_v = bd_visita.iloc[:,11].mean(), bd_visita.iloc[:,12].mean()
+    pflc_l, pflr_l = bd_local.iloc[:,13].mean(), bd_local.iloc[:,14].mean()
+    pflc_v, pflr_v = bd_visita.iloc[:,13].mean(), bd_visita.iloc[:,14].mean()
+
+    mult_t = 1.18 if "Derbi" in tipo else (1.12 if "Elimin" in tipo else 1.0)
+    fac_arb = tarj_arb / tarj_lig
+
+    lt_l = (0.75*(rl.iloc[11]/ptp_t_l) + 0.25*(rl.iloc[13]/pflc_l)) * (0.75*(rv.iloc[12]/ptr_t_v) + 0.25*(rv.iloc[14]/pflr_v)) * ptp_t_l * fac_arb * mult_t
+    lt_v = (0.75*(rv.iloc[11]/ptp_t_v) + 0.25*(rv.iloc[13]/pflc_v)) * (0.75*(rl.iloc[12]/ptr_t_l) + 0.25*(rl.iloc[14]/pflr_l)) * ptp_t_v * fac_arb * mult_t
+    lt = lt_l + lt_v
     g = np.arange(0, 9)
     m = np.outer(poisson.pmf(g, lg_l), poisson.pmf(g, lg_v))
     p1, px, p2 = np.tril(m,-1).sum(), np.trace(m), np.triu(m,1).sum()
@@ -254,5 +282,8 @@ try:
             col_g2.metric("🏆 Efectividad Real Histórica", f"{efectividad:.1f}%", f"{ganados} ganados de {len(resueltos)} resueltos")
 except FileNotFoundError:
     st.caption("Aún no tienes picks guardados en tu bitácora. Agrega partidos a tu mesa y presiona 'Guardar en Bitácora'.")
+
+
+
 
 
