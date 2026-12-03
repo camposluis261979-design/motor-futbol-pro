@@ -44,8 +44,8 @@ def descargar_y_procesar_liga(slug):
         ppg = pts / pj
         jer = 1 if ppg >= 1.75 else (-1 if ppg <= 0.90 else 0)
         rac = 1 if (gf_tot / pj) >= 1.15 else 0
-        filas_local.append([eq, gf_l, ga_l, 4.5, 4.0, round(3.8+gf_l*1.4,2), round(3.6+ga_l*1.1,2), 12.0, 11.0, gf_l, ga_l, 2.0, 2.1, 11.0, 11.0, jer, rac])
-        filas_visita.append([eq, gf_v, ga_v, 4.0, 4.5, round(3.3+gf_v*1.3,2), round(4.0+ga_v*1.1,2), 11.0, 12.0, gf_v, ga_v, 2.3, 2.0, 11.0, 11.0, jer, rac])
+        filas_local.append([eq, gf_l, ga_l, 4.5, 4.0, round(3.1+gf_l*1.1,2), round(3.2+ga_l*0.9,2), 12.0, 11.0, gf_l, ga_l, 2.0, 2.1, 11.0, 11.0, jer, rac])
+        filas_visita.append([eq, gf_v, ga_v, 4.0, 4.5, round(2.8+gf_v*1.0,2), round(3.4+ga_v*0.9,2), 11.0, 12.0, gf_v, ga_v, 2.3, 2.0, 11.0, 11.0, jer, rac])
     cols = ["Equipo","GF_J","GC_J","TirosP_F","TirosP_C","CK_F","CK_C","Rem_F","Rem_C","xG_F","xG_C","Tarj_Prop","Tarj_Riv","Fls_Com","Fls_Rec","JERARQUIA","RACHA_GOL"]
     return pd.DataFrame(filas_local, columns=cols), pd.DataFrame(filas_visita, columns=cols), pj_max
 
@@ -82,7 +82,8 @@ if bd_local is not None and bd_visita is not None:
     local = st.sidebar.selectbox("Equipo Local", equipos, index=0)
     visita = st.sidebar.selectbox("Equipo Visitante", equipos, index=min(1, len(equipos)-1))
     tarj_arb = st.sidebar.number_input("Prom. Tarjetas Árbitro", value=4.20, step=0.10)
-    tarj_lig = st.sidebar.number_input("Prom. Tarjetas Liga", value=4.00, step=0.10)
+    prom_liga_calc = float((bd_local.iloc[:,11].mean() + bd_local.iloc[:,12].mean() + bd_visita.iloc[:,11].mean() + bd_visita.iloc[:,12].mean()) / 2)
+    tarj_lig = st.sidebar.number_input("Prom. Tarjetas Liga (Auto)", value=round(prom_liga_calc, 2), step=0.10)
     tipo = st.sidebar.selectbox("Tipo de Partido", ["Normal", "Derbi / Clásico", "Eliminación / Vuelta"])
 
     fl, fv = 1.0, 1.0
@@ -131,20 +132,20 @@ if bd_local is not None and bd_visita is not None:
 
     atq_ck_l = 0.7*(rl.iloc[5]/pck_l) + 0.2*(rl.iloc[7]/prem_l) + 0.1*(rl.iloc[3]/ptp_l)
     def_ck_v = 0.7*(rv.iloc[6]/pckc_v) + 0.2*(rv.iloc[8]/premc_v) + 0.1*(rv.iloc[4]/ptpc_v)
-    mult_ck_l = 1.32 if tipo == "Derbi / Clásico" else (1.18 if tipo == "Eliminación / Vuelta" else 1.0)
+    mult_ck_l = 1.08 if tipo == "Derbi / Clásico" else (1.18 if tipo == "Eliminación / Vuelta" else 1.0)
     lck_l = atq_ck_l * def_ck_v * pck_l * mult_ck_l
 
     atq_ck_v = 0.7*(rv.iloc[5]/pck_v) + 0.2*(rv.iloc[7]/prem_v) + 0.1*(rv.iloc[3]/ptp_v)
     def_ck_l = 0.7*(rl.iloc[6]/pckc_l) + 0.2*(rl.iloc[8]/premc_l) + 0.1*(rl.iloc[4]/ptpc_l)
     jer_v = rv.iloc[15] if bd_visita.shape[1] >= 16 else 0
-    mult_ck_v = 1.32 if tipo == "Derbi / Clásico" else (1.18 if (tipo == "Eliminación / Vuelta" or jer_v == 1) else 1.0)
+    mult_ck_v = 1.08 if tipo == "Derbi / Clásico" else (1.18 if (tipo == "Eliminación / Vuelta" or jer_v == 1) else 1.0)
     lck_v = atq_ck_v * def_ck_l * pck_v * mult_ck_v
     ptp_t_l, ptr_t_l = bd_local.iloc[:,11].mean(), bd_local.iloc[:,12].mean()
     ptp_t_v, ptr_t_v = bd_visita.iloc[:,11].mean(), bd_visita.iloc[:,12].mean()
     pflc_l, pflr_l = bd_local.iloc[:,13].mean(), bd_local.iloc[:,14].mean()
     pflc_v, pflr_v = bd_visita.iloc[:,13].mean(), bd_visita.iloc[:,14].mean()
 
-    mult_t = 1.18 if "Derbi" in tipo else (1.12 if "Elimin" in tipo else 1.0)
+    mult_t = 1.08 if "Derbi" in tipo else (1.12 if "Elimin" in tipo else 1.0)
     fac_arb = tarj_arb / tarj_lig
 
     lt_l = (0.75*(rl.iloc[11]/ptp_t_l) + 0.25*(rl.iloc[13]/pflc_l)) * (0.75*(rv.iloc[12]/ptr_t_v) + 0.25*(rv.iloc[14]/pflr_v)) * ptp_t_l * fac_arb * mult_t
@@ -158,9 +159,9 @@ if bd_local is not None and bd_visita is not None:
     pbtts = 1 - (m[0,:].sum()+m[:,0].sum()-m[0,0])
     lck = lck_l + lck_v
     pcko85 = 1 - poisson.cdf(8, lck)
-    pcku105 = 0.0 if tipo=="Derbi / Clásico" else poisson.cdf(10, lck)
+    pcku105 = poisson.cdf(10, lck)
     pto35 = 1 - poisson.cdf(3, lt)
-    ptu55 = 0.0 if tipo=="Derbi / Clásico" else poisson.cdf(5, lt)
+    ptu55 = poisson.cdf(5, lt)
 
     st.divider()
     c1, c2, c3 = st.columns(3)
@@ -282,6 +283,10 @@ try:
             col_g2.metric("🏆 Efectividad Real Histórica", f"{efectividad:.1f}%", f"{ganados} ganados de {len(resueltos)} resueltos")
 except FileNotFoundError:
     st.caption("Aún no tienes picks guardados en tu bitácora. Agrega partidos a tu mesa y presiona 'Guardar en Bitácora'.")
+
+
+
+
 
 
 
