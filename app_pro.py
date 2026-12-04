@@ -472,15 +472,15 @@ if bd_local is not None and bd_visita is not None:
                 st.write(f"⚡ **{r['Partido']}**: `{r['Pick']}` ({r['Prob']*100:.1f}%)")
             st.warning(f"**Probabilidad Real Conjunta:** `{np.prod(b_rec['Prob'])*100:.1f}%`")
 
-        if st.button("💾 Guardar esta Mesa en mi Bitácora Histórica"):
-            ruta_hist = r"C:\futbol_env\historial_picks.csv"
-            try:
-                hist_prev = pd.read_csv(ruta_hist)
-                hist_nuevo = pd.concat([hist_prev, dfj], ignore_index=True)
-            except FileNotFoundError:
-                hist_nuevo = dfj
-            hist_nuevo.to_csv(ruta_hist, index=False, encoding="utf-8-sig")
-            st.success("✅ Guardado en C:\\futbol_env\\historial_picks.csv")
+        if k1.button("💾 Guardar esta Mesa en mi Bitácora Histórica"):
+            df_g = dfj.copy()
+            df_g["Fecha"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            df_g["Boleto"] = f"Boleto #{len(dfj)} selecciones"
+            df_g["Estado"] = "⏳ Pendiente"
+            df_g["Prob"] = (df_g["Prob"] * 100).round(1).astype(str) + "%"
+            df_g = df_g[["Fecha", "Liga", "Partido", "Pick", "Prob", "Boleto", "Estado"]]
+            agregar_filas_nube(df_g)
+            st.success("✅ Guardado y sincronizado en Google Sheets (visible al instante en PC, iPad y Celular).")
 
 st.divider()
 st.subheader("📈 Bitácora Histórica y Efectividad Real (Sincronizada en Google Sheets)")
