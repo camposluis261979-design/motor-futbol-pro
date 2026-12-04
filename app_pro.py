@@ -100,16 +100,101 @@ def obtener_plantel_web(slug, team_id, nombre_eq):
     if not df_p.empty:
         df_p = df_p.sort_values(by="Rating", ascending=False).reset_index(drop=True)
     return df_p
+ARBITROS_DB = {
+    # Premier League
+    "Chris Kavanagh": 5.50, "Anthony Taylor": 4.80, "Michael Oliver": 4.65,
+    "Paul Tierney": 4.40, "Simon Hooper": 4.55, "Darren England": 4.30,
+    "Robert Jones": 4.25, "Andy Madley": 4.15, "Peter Bankes": 4.10,
+    "Craig Pawson": 4.05, "Stuart Attwell": 3.95, "Jarred Gillett": 3.90,
+    "John Brooks": 4.35, "Sam Barrott": 4.20, "Thomas Bramall": 3.85,
+    # LaLiga
+    "Mateu Lahoz": 5.40, "Gil Manzano": 5.30, "Hernández Hernández": 5.20,
+    "Sánchez Martínez": 5.10, "Munuera Montero": 4.95, "Alberola Rojas": 4.30,
+    "Díaz de Mera": 4.85, "Pulido Santana": 4.75, "Ortiz Arias": 4.60,
+    "Soto Grado": 4.90, "De Burgos Bengoetxea": 4.50, "Martínez Munuera": 4.70,
+    # Liga MX
+    "César Arturo Ramos": 4.40, "Marco Antonio Ortiz": 5.20, "Fernando Hernández": 5.10,
+    "Adonai Escobedo": 4.80, "Luis Enrique Santander": 4.60, "Víctor Cáceres": 4.70,
+    "Daniel Quintero": 4.50, "Oscar Mejía": 4.45, "Katia Itzel García": 4.20, "Christian Dingert": 4.10, "Felix Zwayer": 4.55, "Daniel Siebert": 4.35, "Sascha Stegemann": 4.25, "Tobias Stieler": 4.05, "Deniz Aytekin": 4.15, "Bastian Dankert": 4.30, "Robert Schröder": 4.20
+}
+
+@st.cache_data(ttl=900)
+def obtener_inteligencia_jornada(slug):
+    url = "https://" + "site" + "." + "api" + "." + "espn" + "." + "com/apis/site/v2/sports/soccer/" + slug + "/scoreboard"
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+        resp.raise_for_status()
+        data = resp.json()
+        partidos = {}
+        for ev in data.get("events", []):
+            ev_id = ev.get("id")
+            comps = ev.get("competitions", [{}])[0]
+            competitors = comps.get("competitors", [])
+            if len(competitors) >= 2:
+                home = next((x["team"]["displayName"] for x in competitors if x.get("homeAway") == "home"), "")
+                away = next((x["team"]["displayName"] for x in competitors if x.get("homeAway") == "away"), "")
+                fecha_ev = ev.get("date", "")[:10]
+                partidos[f"{home} vs {away} ({fecha_ev})"] = {"id": ev_id, "local": home, "visita": away}
+        return partidos
+    except Exception:
+        return {}
+
+@st.cache_data(ttl=600)
+def obtener_detalle_partido(slug, event_id):
+    url = "https://" + "site" + "." + "api" + "." + "espn" + "." + "com/apis/site/v2/sports/soccer/" + slug + "/summary?event=" + str(event_id)
+    arbitro, xi_local, xi_visita = None, [], []
+    try:
+        resp = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=12)
+        resp.raise_for_status()
+        data = resp.json()
+        officials = data.get("gameInfo", {}).get("officials", [])
+        if officials:
+            arbitro = officials[0].get("displayName")
+        for rost in data.get("rosters", []):
+            ha = rost.get("homeAway")
+            titulares = [p.get("athlete", {}).get("displayName") for p in rost.get("roster", []) if p.get("starter") is True]
+            if ha == "home": xi_local = titulares
+            elif ha == "away": xi_visita = titulares
+    except Exception:
+        pass
+    return arbitro, xi_local, xi_visita
+
 if bd_local is not None and bd_visita is not None:
     equipos = bd_local.iloc[:, 0].tolist()
+    st.sidebar.header("📅 Cartelera Oficial En Vivo")
+    partidos_vivos = obtener_inteligencia_jornada(LIGAS_WEB[liga_sel]) if modo == "🌐 Descarga Automática Web (En Vivo)" else {}
+    def_l, def_v = 0, min(1, len(equipos)-1)
+    arb_detectado, xi_of_l, xi_of_v = None, [], []
+    prom_arb_auto = 4.20
+
+    if partidos_vivos:
+        lista_p = ["(Selección manual de equipos)"] + list(partidos_vivos.keys())
+        partido_sel = st.sidebar.selectbox("Selecciona un partido de la jornada:", lista_p)
+        if partido_sel != "(Selección manual de equipos)":
+            info_p = partidos_vivos[partido_sel]
+            if info_p["local"] in equipos: def_l = equipos.index(info_p["local"])
+            if info_p["visita"] in equipos: def_v = equipos.index(info_p["visita"])
+            arb_detectado, xi_of_l, xi_of_v = obtener_detalle_partido(LIGAS_WEB[liga_sel], info_p["id"])
+            if arb_detectado:
+                st.sidebar.info(f"🧑‍⚖️ Árbitro oficial: **{arb_detectado}**")
+                for k_arb, v_arb in ARBITROS_DB.items():
+                    if k_arb.lower() in arb_detectado.lower() or arb_detectado.lower() in k_arb.lower():
+                        prom_arb_auto = v_arb
+                        break
+            else:
+                st.sidebar.caption("⏳ Designación arbitral oficial aún pendiente.")
+
     st.sidebar.header("⚙️ Parámetros del Partido")
-    local = st.sidebar.selectbox("Equipo Local", equipos, index=0)
-    visita = st.sidebar.selectbox("Equipo Visitante", equipos, index=min(1, len(equipos)-1))
-    tarj_arb = st.sidebar.number_input("Prom. Tarjetas Árbitro", value=4.20, step=0.10)
+    local = st.sidebar.selectbox("Equipo Local", equipos, index=def_l)
+    visita = st.sidebar.selectbox("Equipo Visitante", equipos, index=def_v)
+    tarj_arb = st.sidebar.number_input("Prom. Tarjetas Árbitro", value=float(prom_arb_auto), step=0.10)
     prom_liga_calc = float((bd_local.iloc[:,11].mean() + bd_local.iloc[:,12].mean() + bd_visita.iloc[:,11].mean() + bd_visita.iloc[:,12].mean()) / 2)
     tarj_lig = st.sidebar.number_input("Prom. Tarjetas Liga (Auto)", value=round(prom_liga_calc, 2), step=0.10)
     tipo = st.sidebar.selectbox("Tipo de Partido", ["Normal", "Derbi / Clásico", "Eliminación (Ida)", "Eliminación (Vuelta)"])
-
+    st.sidebar.header("🧠 Momento y Rachas (Últimos 5)")
+    opciones_racha = ["⚖️ Estable / Normal", "🔥 Racha Ganadora / Ofensiva", "🧱 Cerrojo Defensivo", "❄️ Crisis / Sequía"]
+    racha_l = st.sidebar.selectbox(f"Momento {local}", opciones_racha)
+    racha_v = st.sidebar.selectbox(f"Momento {visita}", opciones_racha)
     if planteles is None and modo == "🌐 Descarga Automática Web (En Vivo)":
         try:
             pl_l = obtener_plantel_web(LIGAS_WEB[liga_sel], ids_map.get(local, ""), local)
@@ -118,34 +203,51 @@ if bd_local is not None and bd_visita is not None:
                 planteles = pd.concat([pl_l, pl_v], ignore_index=True)
         except Exception as err_p:
             st.warning(f"No se pudieron cargar planteles: {err_p}")
-    fl, fv = 1.0, 1.0
+    atq_xi_l, def_xi_l = 1.0, 1.0
+    atq_xi_v, def_xi_v = 1.0, 1.0
     if planteles is not None:
         ce, cj, cr = planteles.columns[0], planteles.columns[1], planteles.columns[3]
-        st.subheader("👕 Evaluador de XI Titular")
+        cp = planteles.columns[2] if planteles.shape[1] >= 4 else None
+        st.subheader("👕 Evaluador Táctico de XI Titular (Por Línea)")
         c1, c2 = st.columns(2)
         with c1:
             jl = planteles[planteles[ce] == local]
             if not jl.empty:
-                sl = st.multiselect(f"Titulares {local}", jl[cj].tolist(), default=jl[cj].tolist()[:11])
+                sl = st.multiselect(f"Titulares {local}", jl[cj].tolist(), default=([x for x in jl[cj].tolist() if any(n in x for n in xi_of_l)][:11] or jl[cj].tolist()[:11]))
                 if sl:
-                    rat_act_l = jl[jl[cj].isin(sl)][cr].mean()
-                    rat_id_l = jl[cr].nlargest(11).mean()
-                    fl = rat_act_l / rat_id_l
-                    st.caption(f"Rating XI: **{rat_act_l:.2f}** vs Ideal: **{rat_id_l:.2f}** | Factor: **{fl:.3f}**")
+                    sel_df = jl[jl[cj].isin(sl)]
+                    rat_act_l, rat_id_l = sel_df[cr].mean(), jl[cr].nlargest(11).mean()
+                    if cp and cp in jl.columns:
+                        atq_id = jl[jl[cp].astype(str).str.contains("M|F|D", regex=True)][cr].nlargest(6).mean()
+                        atq_ac = sel_df[sel_df[cp].astype(str).str.contains("M|F|D", regex=True)][cr].mean()
+                        def_id = jl[jl[cp].astype(str).str.contains("D|G", regex=True)][cr].nlargest(5).mean()
+                        def_ac = sel_df[sel_df[cp].astype(str).str.contains("D|G", regex=True)][cr].mean()
+                        if pd.notna(atq_ac) and pd.notna(atq_id) and atq_id > 0: atq_xi_l = atq_ac / atq_id
+                        if pd.notna(def_ac) and pd.notna(def_id) and def_id > 0: def_xi_l = def_ac / def_id
+                    else:
+                        atq_xi_l = def_xi_l = rat_act_l / rat_id_l
+                    st.caption(f"XI: **{rat_act_l:.2f}**/{rat_id_l:.2f} | Ataque: **{atq_xi_l:.3f}** | Defensa: **{def_xi_l:.3f}**")
         with c2:
             jv = planteles[planteles[ce] == visita]
             if not jv.empty:
-                sv = st.multiselect(f"Titulares {visita}", jv[cj].tolist(), default=jv[cj].tolist()[:11])
+                sv = st.multiselect(f"Titulares {visita}", jv[cj].tolist(), default=([x for x in jv[cj].tolist() if any(n in x for n in xi_of_v)][:11] or jv[cj].tolist()[:11]))
                 if sv:
-                    rat_act_v = jv[jv[cj].isin(sv)][cr].mean()
-                    rat_id_v = jv[cr].nlargest(11).mean()
-                    fv = rat_act_v / rat_id_v
-                    st.caption(f"Rating XI: **{rat_act_v:.2f}** vs Ideal: **{rat_id_v:.2f}** | Factor: **{fv:.3f}**")
-
+                    sel_df_v = jv[jv[cj].isin(sv)]
+                    rat_act_v, rat_id_v = sel_df_v[cr].mean(), jv[cr].nlargest(11).mean()
+                    if cp and cp in jv.columns:
+                        atq_id_v = jv[jv[cp].astype(str).str.contains("M|F|D", regex=True)][cr].nlargest(6).mean()
+                        atq_ac_v = sel_df_v[sel_df_v[cp].astype(str).str.contains("M|F|D", regex=True)][cr].mean()
+                        def_id_v = jv[jv[cp].astype(str).str.contains("D|G", regex=True)][cr].nlargest(5).mean()
+                        def_ac_v = sel_df_v[sel_df_v[cp].astype(str).str.contains("D|G", regex=True)][cr].mean()
+                        if pd.notna(atq_ac_v) and pd.notna(atq_id_v) and atq_id_v > 0: atq_xi_v = atq_ac_v / atq_id_v
+                        if pd.notna(def_ac_v) and pd.notna(def_id_v) and def_id_v > 0: def_xi_v = def_ac_v / def_id_v
+                    else:
+                        atq_xi_v = def_xi_v = rat_act_v / rat_id_v
+                    st.caption(f"XI: **{rat_act_v:.2f}**/{rat_id_v:.2f} | Ataque: **{atq_xi_v:.3f}** | Defensa: **{def_xi_v:.3f}**")
     rl, rv = bd_local[bd_local.iloc[:,0]==local].iloc[0], bd_visita[bd_visita.iloc[:,0]==visita].iloc[0]
     tot_eq = len(bd_local)
-    pos_l = int(rl.iloc[17]) if bd_local.shape[1] >= 18 else (equipos.index(local) + 1)
-    pos_v = int(rv.iloc[17]) if bd_visita.shape[1] >= 18 else (equipos.index(visita) + 1)
+    pos_l = int(rl.iloc[17]) if (bd_local.shape[1] >= 18 and pd.notna(rl.iloc[17])) else (equipos.index(local) + 1)
+    pos_v = int(rv.iloc[17]) if (bd_visita.shape[1] >= 18 and pd.notna(rv.iloc[17])) else (equipos.index(visita) + 1)
 
     def clasificar_zona(pos, total):
         pct = pos / max(total, 1)
@@ -184,11 +286,11 @@ if bd_local is not None and bd_visita is not None:
 
     atq_g_l = 0.75*(rl.iloc[1]/pgf_l) + 0.15*(rl.iloc[3]/ptpf_l) + 0.10*(rl.iloc[9]/pxgf_l)
     def_g_v = 0.75*(rv.iloc[2]/pga_v) + 0.15*(rv.iloc[4]/ptpc_v) + 0.10*(rv.iloc[10]/pxgc_v)
-    lg_l = atq_g_l * def_g_v * pgf_l * ((fl/fv)**2)
+    lg_l = atq_g_l * def_g_v * pgf_l * (atq_xi_l / max(def_xi_v, 0.75))
 
     atq_g_v = 0.75*(rv.iloc[1]/pgf_v) + 0.15*(rv.iloc[3]/ptpf_v) + 0.10*(rv.iloc[9]/pxgf_v)
     def_g_l = 0.75*(rl.iloc[2]/pga_l) + 0.15*(rl.iloc[4]/ptpc_l) + 0.10*(rl.iloc[10]/pxgc_l)
-    lg_v = atq_g_v * def_g_l * pgf_v * ((fv/fl)**2)
+    lg_v = atq_g_v * def_g_l * pgf_v * (atq_xi_v / max(def_xi_l, 0.75))
 
     if bd_local.shape[1] >= 17:
         if rl.iloc[15]==-1 or rl.iloc[16]==0: lg_l *= 0.80
@@ -202,7 +304,19 @@ if bd_local is not None and bd_visita is not None:
     elif "Baja" in zona_l and "Alta" in zona_v:
         lg_l *= 0.92
         lg_v *= 1.06
-    if tipo == "Eliminación (Vuelta)":
+    elif "Baja" in zona_l and "Baja" in zona_v:
+        lg_l *= 0.90
+        lg_v *= 0.90
+
+    if "Ganadora" in racha_l: lg_l *= 1.08
+    elif "Crisis" in racha_l: lg_l *= 0.85
+    if "Cerrojo" in racha_l: lg_v *= 0.84
+
+    if "Ganadora" in racha_v: lg_v *= 1.08
+    elif "Crisis" in racha_v: lg_v *= 0.85
+    if "Cerrojo" in racha_v: lg_l *= 0.84
+    if tipo == "Eliminación (Ida)": lg_l *= 0.86; lg_v *= 0.86
+    elif tipo == "Eliminación (Vuelta)":
         lg_l *= 1.12; lg_v *= 1.12
     pck_l, pckc_l = bd_local.iloc[:,5].mean(), bd_local.iloc[:,6].mean()
     pck_v, pckc_v = bd_visita.iloc[:,5].mean(), bd_visita.iloc[:,6].mean()
@@ -231,7 +345,7 @@ if bd_local is not None and bd_visita is not None:
 
     lt_l = (0.75*(rl.iloc[11]/ptp_t_l) + 0.25*(rl.iloc[13]/pflc_l)) * (0.75*(rv.iloc[12]/ptr_t_v) + 0.25*(rv.iloc[14]/pflr_v)) * ptp_t_l * fac_arb * mult_t
     lt_v = (0.75*(rv.iloc[11]/ptp_t_v) + 0.25*(rv.iloc[13]/pflc_v)) * (0.75*(rl.iloc[12]/ptr_t_l) + 0.25*(rl.iloc[14]/pflr_l)) * ptp_t_v * fac_arb * mult_t
-    lt = lt_l + lt_v
+    lt = (lt_l + lt_v) * (1.12 if ("Baja" in zona_l and "Baja" in zona_v) else 1.0)
     g = np.arange(0, 9)
     m = np.outer(poisson.pmf(g, lg_l), poisson.pmf(g, lg_v))
     p1, px, p2 = np.tril(m,-1).sum(), np.trace(m), np.triu(m,1).sum()
@@ -368,6 +482,11 @@ try:
             col_g2.metric("🏆 Efectividad Real Histórica", f"{efectividad:.1f}%", f"{ganados} ganados de {len(resueltos)} resueltos")
 except FileNotFoundError:
     st.caption("Aún no tienes picks guardados en tu bitácora. Agrega partidos a tu mesa y presiona 'Guardar en Bitácora'.")
+
+
+
+
+
 
 
 
