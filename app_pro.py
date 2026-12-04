@@ -263,11 +263,15 @@ if bd_local is not None and bd_visita is not None:
 
     if st.session_state.jornada:
         st.subheader(f"🎟️ Mesa de Parleys ({len(st.session_state.jornada)} selecciones)")
+        for idx_j, item_j in enumerate(st.session_state.jornada):
+            col_m1, col_m2, col_m3, col_m4 = st.columns([3, 3, 1.5, 1])
+            col_m1.write(f"**{item_j['Partido']}**")
+            col_m2.write(f"`{item_j['Pick']}`")
+            col_m3.write(f"**{item_j['Prob']*100:.1f}%**")
+            if col_m4.button("❌", key=f"del_{idx_j}"):
+                st.session_state.jornada.pop(idx_j)
+                st.rerun()
         dfj = pd.DataFrame(st.session_state.jornada)
-        df_vista = dfj.copy()
-        df_vista["% Modelo"] = (df_vista["Prob"] * 100).map("{:.1f}%".format)
-        st.dataframe(df_vista[["Partido", "Pick", "% Modelo"]], use_container_width=True, hide_index=True)
-
         k1, k2 = st.columns(2)
         with k1:
             st.markdown("### 🛡️ Boleto #1: Base Corto (Primeros 4)")
@@ -323,6 +327,7 @@ try:
             col_g2.metric("🏆 Efectividad Real Histórica", f"{efectividad:.1f}%", f"{ganados} ganados de {len(resueltos)} resueltos")
 except FileNotFoundError:
     st.caption("Aún no tienes picks guardados en tu bitácora. Agrega partidos a tu mesa y presiona 'Guardar en Bitácora'.")
+
 
 
 
