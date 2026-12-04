@@ -483,62 +483,33 @@ if bd_local is not None and bd_visita is not None:
             st.success("✅ Guardado en C:\\futbol_env\\historial_picks.csv")
 
 st.divider()
-st.subheader("📈 Bitácora Histórica y Efectividad Real")
-ruta_hist = r"C:\futbol_env\historial_picks.csv"
-try:
-    df_hist = pd.read_csv(ruta_hist)
-    if not df_hist.empty:
-        df_editado = st.data_editor(
-            df_hist,
-            column_config={
-                "Estado": st.column_config.SelectboxColumn(
-                    "Resultado",
-                    options=["⏳ Pendiente", "✅ Ganado", "❌ Perdido"],
-                    required=True,
-                ),
-                "Prob": st.column_config.NumberColumn("Probabilidad", format="%.2f"),
-            },
-            use_container_width=True,
-            hide_index=True,
-        )
-        col_g1, col_g2 = st.columns([1, 3])
-        with col_g1:
-            if st.button("💾 Actualizar Resultados"):
-                df_editado.to_csv(ruta_hist, index=False, encoding="utf-8-sig")
-                st.success("Bitácora actualizada")
-        resueltos = df_editado[df_editado["Estado"].isin(["✅ Ganado", "❌ Perdido"])]
-        if len(resueltos) > 0:
-            ganados = (resueltos["Estado"] == "✅ Ganado").sum()
-            efectividad = (ganados / len(resueltos)) * 100
-            col_g2.metric("🏆 Efectividad Real Histórica", f"{efectividad:.1f}%", f"{ganados} ganados de {len(resueltos)} resueltos")
-except FileNotFoundError:
-    st.caption("Aún no tienes picks guardados en tu bitácora. Agrega partidos a tu mesa y presiona 'Guardar en Bitácora'.")
+st.subheader("📈 Bitácora Histórica y Efectividad Real (Sincronizada en Google Sheets)")
+if st.button("🔄 Sincronizar ahora con Google Sheets"):
+    st.rerun()
+hist = leer_bitacora_nube()
+if not hist.empty:
+    col_res = "Estado" if "Estado" in hist.columns else "Resultado"
+    tot = len(hist)
+    gan = len(hist[hist[col_res].astype(str).str.contains("Ganado", na=False)])
+    per = len(hist[hist[col_res].astype(str).str.contains("Perdido", na=False)])
+    resueltos = gan + per
+    win_rate = (gan / resueltos * 100) if resueltos > 0 else 0.0
 
+    m1, m2, m3, m4 = st.columns(4)
+    m1.metric("Total Picks Guardados", tot)
+    m2.metric("Ganados ✅", gan)
+    m3.metric("Perdidos ❌", per)
+    m4.metric("Efectividad Real", f"{win_rate:.1f}%")
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+    edited_df = st.data_editor(
+        hist,
+        column_config={col_res: st.column_config.SelectboxColumn(col_res, options=["⏳ Pendiente", "✅ Ganado", "❌ Perdido"], required=True)},
+        use_container_width=True,
+        num_rows="dynamic"
+    )
+    if st.button("💾 Actualizar Resultados"):
+        guardar_bitacora_nube(edited_df)
+        st.success("✅ Sincronizado en Google Sheets (visible al instante en tu PC, iPad y Celular).")
+        st.rerun()
+else:
+    st.info("Aún no tienes picks en tu Google Sheet. Guarda una combinación desde la Mesa de Parleys.")
