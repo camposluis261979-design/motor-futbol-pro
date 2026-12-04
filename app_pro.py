@@ -45,9 +45,9 @@ def descargar_y_procesar_liga(slug):
         ppg = pts / pj
         jer = 1 if ppg >= 1.75 else (-1 if ppg <= 0.90 else 0)
         rac = 1 if (gf_tot / pj) >= 1.15 else 0
-        filas_local.append([eq, gf_l, ga_l, 4.5, 4.0, round(3.1+gf_l*1.1,2), round(3.2+ga_l*0.9,2), 12.0, 11.0, gf_l, ga_l, 2.0, 2.1, 11.0, 11.0, jer, rac, idx_pos])
-        filas_visita.append([eq, gf_v, ga_v, 4.0, 4.5, round(2.8+gf_v*1.0,2), round(3.4+ga_v*0.9,2), 11.0, 12.0, gf_v, ga_v, 2.3, 2.0, 11.0, 11.0, jer, rac, idx_pos])
-    cols = ["Equipo","GF_J","GC_J","TirosP_F","TirosP_C","CK_F","CK_C","Rem_F","Rem_C","xG_F","xG_C","Tarj_Prop","Tarj_Riv","Fls_Com","Fls_Rec","JERARQUIA","RACHA_GOL","POS"]
+        filas_local.append([eq, gf_l, ga_l, 4.5, 4.0, round(3.1+gf_l*1.1,2), round(3.2+ga_l*0.9,2), 12.0, 11.0, gf_l, ga_l, 2.0, 2.1, 11.0, 11.0, jer, rac, idx_pos, item.get("form", "")])
+        filas_visita.append([eq, gf_v, ga_v, 4.0, 4.5, round(2.8+gf_v*1.0,2), round(3.4+ga_v*0.9,2), 11.0, 12.0, gf_v, ga_v, 2.3, 2.0, 11.0, 11.0, jer, rac, idx_pos, item.get("form", "")])
+    cols = ["Equipo","GF_J","GC_J","TirosP_F","TirosP_C","CK_F","CK_C","Rem_F","Rem_C","xG_F","xG_C","Tarj_Prop","Tarj_Riv","Fls_Com","Fls_Rec","JERARQUIA","RACHA_GOL","POS","FORM"]
     ids_map = {item["team"]["displayName"]: item["team"]["id"] for item in entries}
     st.session_state["ids_equipos"] = ids_map
     st.session_state["slug_actual"] = slug
@@ -309,6 +309,26 @@ if bd_local is not None and bd_visita is not None:
         nota_cruce = f"Diferencia en tabla: {abs(dif_pos)} posiciones."
 
     st.info(f"**{etiqueta_cruce}** | **{local}** (#{pos_l} - {zona_l}) vs. **{visita}** (#{pos_v} - {zona_v}) — *{nota_cruce}*")
+    def evaluar_alerta_racha(nombre_eq, fila_datos, sel_actual):
+        form_str = str(fila_datos.iloc[18]).upper() if (len(fila_datos) >= 19 and pd.notna(fila_datos.iloc[18])) else ""
+        jer_val = float(fila_datos.iloc[15]) if (len(fila_datos) >= 16 and pd.notna(fila_datos.iloc[15])) else 0
+        rac_val = float(fila_datos.iloc[16]) if (len(fila_datos) >= 17 and pd.notna(fila_datos.iloc[16])) else 1
+        w_cnt = form_str.count("W")
+        l_cnt = form_str.count("L")
+        if w_cnt >= 4 or (w_cnt >= 3 and l_cnt == 0 and len(form_str) >= 4):
+            return f"🔥 **{nombre_eq}** viene en **Racha Ganadora** (`{form_str}`) — se recomienda activar `🔥 Racha Ganadora / Ofensiva`."
+        elif l_cnt >= 4 or (l_cnt >= 3 and w_cnt == 0 and len(form_str) >= 4) or (jer_val == -1 and rac_val == 0):
+            det = f" (`{form_str}`)" if form_str else " (Jerarquía baja + sequía)"
+            return f"❄️ **{nombre_eq}** atraviesa **Crisis / Mala Racha**{det} — se recomienda activar `❄️ Crisis / Sequía`."
+        elif rac_val == 0:
+            return f"🧱 **{nombre_eq}** llega con **sequía / bajas en ataque** (`RACHA_GOL = 0`) — considera `🧱 Cerrojo Defensivo` o `❄️ Crisis`."
+        return None
+
+    al_l = evaluar_alerta_racha(local, rl, racha_l)
+    al_v = evaluar_alerta_racha(visita, rv, racha_v)
+    if al_l or al_v:
+        msgs = [x for x in [al_l, al_v] if x]
+        st.warning("🚨 **Radar de Rachas y Crisis Detectadas:**\n\n" + "\n\n".join(f"* {m}" for m in msgs))
 
     pgf_l, pga_l = bd_local.iloc[:,1].mean(), bd_local.iloc[:,2].mean()
     pgf_v, pga_v = bd_visita.iloc[:,1].mean(), bd_visita.iloc[:,2].mean()
