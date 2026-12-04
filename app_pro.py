@@ -31,7 +31,7 @@ def descargar_y_procesar_liga(slug):
     data = resp.json()
     entries = [e for ch in data.get("children", []) for e in ch.get("standings", {}).get("entries", [])]
     filas_local, filas_visita, pj_max = [], [], 1
-    for item in entries:
+    for idx_pos, item in enumerate(entries, start=1):
         eq = item["team"]["displayName"]; tid = item["team"]["id"]
         stats = {s["name"]: s.get("value", 0) for s in item["stats"]}
         pj = max(stats.get("gamesPlayed", 1), 1)
@@ -44,9 +44,9 @@ def descargar_y_procesar_liga(slug):
         ppg = pts / pj
         jer = 1 if ppg >= 1.75 else (-1 if ppg <= 0.90 else 0)
         rac = 1 if (gf_tot / pj) >= 1.15 else 0
-        filas_local.append([eq, gf_l, ga_l, 4.5, 4.0, round(3.1+gf_l*1.1,2), round(3.2+ga_l*0.9,2), 12.0, 11.0, gf_l, ga_l, 2.0, 2.1, 11.0, 11.0, jer, rac])
-        filas_visita.append([eq, gf_v, ga_v, 4.0, 4.5, round(2.8+gf_v*1.0,2), round(3.4+ga_v*0.9,2), 11.0, 12.0, gf_v, ga_v, 2.3, 2.0, 11.0, 11.0, jer, rac])
-    cols = ["Equipo","GF_J","GC_J","TirosP_F","TirosP_C","CK_F","CK_C","Rem_F","Rem_C","xG_F","xG_C","Tarj_Prop","Tarj_Riv","Fls_Com","Fls_Rec","JERARQUIA","RACHA_GOL"]
+        filas_local.append([eq, gf_l, ga_l, 4.5, 4.0, round(3.1+gf_l*1.1,2), round(3.2+ga_l*0.9,2), 12.0, 11.0, gf_l, ga_l, 2.0, 2.1, 11.0, 11.0, jer, rac, idx_pos])
+        filas_visita.append([eq, gf_v, ga_v, 4.0, 4.5, round(2.8+gf_v*1.0,2), round(3.4+ga_v*0.9,2), 11.0, 12.0, gf_v, ga_v, 2.3, 2.0, 11.0, 11.0, jer, rac, idx_pos])
+    cols = ["Equipo","GF_J","GC_J","TirosP_F","TirosP_C","CK_F","CK_C","Rem_F","Rem_C","xG_F","xG_C","Tarj_Prop","Tarj_Riv","Fls_Com","Fls_Rec","JERARQUIA","RACHA_GOL","POS"]
     ids_map = {item["team"]["displayName"]: item["team"]["id"] for item in entries}
     st.session_state["ids_equipos"] = ids_map
     st.session_state["slug_actual"] = slug
@@ -143,6 +143,38 @@ if bd_local is not None and bd_visita is not None:
                     st.caption(f"Rating XI: **{rat_act_v:.2f}** vs Ideal: **{rat_id_v:.2f}** | Factor: **{fv:.3f}**")
 
     rl, rv = bd_local[bd_local.iloc[:,0]==local].iloc[0], bd_visita[bd_visita.iloc[:,0]==visita].iloc[0]
+    tot_eq = len(bd_local)
+    pos_l = int(rl.iloc[17]) if bd_local.shape[1] >= 18 else (equipos.index(local) + 1)
+    pos_v = int(rv.iloc[17]) if bd_visita.shape[1] >= 18 else (equipos.index(visita) + 1)
+
+    def clasificar_zona(pos, total):
+        pct = pos / max(total, 1)
+        if pct <= 0.28: return "🟢 Zona Alta (Top)"
+        elif pct <= 0.72: return "🟡 Zona Media"
+        else: return "🔴 Zona Baja"
+
+    zona_l = clasificar_zona(pos_l, tot_eq)
+    zona_v = clasificar_zona(pos_v, tot_eq)
+    dif_pos = pos_v - pos_l
+
+    if "Alta" in zona_l and "Alta" in zona_v:
+        etiqueta_cruce = "🔥 Duelo Directo de Zona Alta (Top vs. Top)"
+        nota_cruce = "Partido parejo de alta exigencia táctica; evita hándicaps largos."
+    elif "Alta" in zona_l and "Baja" in zona_v:
+        etiqueta_cruce = "⚡ Desbalance: Zona Alta (Local) vs. Zona Baja (Visita)"
+        nota_cruce = "Favorito claro en casa. Precaución con Over Tarjetas si el local domina la posesión."
+    elif "Baja" in zona_l and "Alta" in zona_v:
+        etiqueta_cruce = "🚀 Desbalance: Zona Baja (Local) vs. Zona Alta (Visita)"
+        nota_cruce = "Visita superior; fuerte tendencia a córners del visitante y X2."
+    elif "Baja" in zona_l and "Baja" in zona_v:
+        etiqueta_cruce = "⚔️ Duelo Directo de Zona Baja (Permanencia)"
+        nota_cruce = "Alta tensión y fricción; partidos cerrados donde pesan las tarjetas."
+    else:
+        etiqueta_cruce = f"📊 Cruce de Tabla: {zona_l} vs. {zona_v}"
+        nota_cruce = f"Diferencia en tabla: {abs(dif_pos)} posiciones."
+
+    st.info(f"**{etiqueta_cruce}** | **{local}** (#{pos_l} - {zona_l}) vs. **{visita}** (#{pos_v} - {zona_v}) — *{nota_cruce}*")
+
     pgf_l, pga_l = bd_local.iloc[:,1].mean(), bd_local.iloc[:,2].mean()
     pgf_v, pga_v = bd_visita.iloc[:,1].mean(), bd_visita.iloc[:,2].mean()
     ptpf_l, ptpc_l = bd_local.iloc[:,3].mean(), bd_local.iloc[:,4].mean()
@@ -161,6 +193,15 @@ if bd_local is not None and bd_visita is not None:
     if bd_local.shape[1] >= 17:
         if rl.iloc[15]==-1 or rl.iloc[16]==0: lg_l *= 0.80
         if rv.iloc[15]==-1 or rv.iloc[16]==0: lg_v *= 0.80
+    if "Alta" in zona_l and "Alta" in zona_v:
+        lg_l *= 0.94
+        lg_v *= 0.94
+    elif "Alta" in zona_l and "Baja" in zona_v:
+        lg_l *= 1.07
+        lg_v *= 0.90
+    elif "Baja" in zona_l and "Alta" in zona_v:
+        lg_l *= 0.92
+        lg_v *= 1.06
     if tipo == "Eliminación (Vuelta)":
         lg_l *= 1.12; lg_v *= 1.12
     pck_l, pckc_l = bd_local.iloc[:,5].mean(), bd_local.iloc[:,6].mean()
@@ -327,6 +368,8 @@ try:
             col_g2.metric("🏆 Efectividad Real Histórica", f"{efectividad:.1f}%", f"{ganados} ganados de {len(resueltos)} resueltos")
 except FileNotFoundError:
     st.caption("Aún no tienes picks guardados en tu bitácora. Agrega partidos a tu mesa y presiona 'Guardar en Bitácora'.")
+
+
 
 
 
