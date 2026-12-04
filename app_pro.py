@@ -475,7 +475,7 @@ if bd_local is not None and bd_visita is not None:
 
         if k1.button("💾 Guardar esta Mesa en mi Bitácora Histórica"):
             df_g = dfj.copy()
-            df_g["Fecha"] = datetime.now().strftime("%Y-%m-%d %H:%M")
+            df_g["Fecha"] = datetime.now().strftime("%Y-%m-%d %H:%M"); df_g["Liga"] = liga_sel if modo == "🌐 Descarga Automática Web (En Vivo)" else "Excel Maestro"
             df_g["Boleto"] = f"Boleto #{len(dfj)} selecciones"
             df_g["Estado"] = "⏳ Pendiente"
             df_g["Prob"] = (df_g["Prob"] * 100).round(1).astype(str) + "%"
