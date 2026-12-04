@@ -160,6 +160,7 @@ def obtener_detalle_partido(slug, event_id):
         pass
     return arbitro, xi_local, xi_visita
 
+HIST_FILE = "historial_picks.csv"
 GSHEET_URL = "https://script.google.com/macros/s/AKfycbwaLg2UultS6NWdNxOYDXRWQio8isnnOd8NNEeXQ-AxyW7F9zpRH4rgxmgfb7iLpyenqw/exec"
 
 def leer_bitacora_nube():
