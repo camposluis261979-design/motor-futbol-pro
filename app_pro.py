@@ -1,4 +1,5 @@
-﻿import io, requests, openpyxl, numpy as np, pandas as pd, streamlit as st
+﻿from datetime import datetime
+import io, requests, openpyxl, numpy as np, pandas as pd, streamlit as st
 from scipy.stats import poisson
 
 st.set_page_config(page_title="Motor Cuantitativo de Fútbol", layout="wide")
