@@ -159,6 +159,37 @@ def obtener_detalle_partido(slug, event_id):
         pass
     return arbitro, xi_local, xi_visita
 
+GSHEET_URL = "https://script.google.com/macros/s/AKfycbwaLg2UultS6NWdNxOYDXRWQio8isnnOd8NNEeXQ-AxyW7F9zpRH4rgxmgfb7iLpyenqw/exec"
+
+def leer_bitacora_nube():
+    cols_std = ["Fecha", "Liga", "Partido", "Pick", "Prob", "Boleto", "Estado"]
+    try:
+        r = requests.get(GSHEET_URL, timeout=10)
+        filas = r.json()
+        if len(filas) > 1:
+            df = pd.DataFrame(filas[1:], columns=[str(x).strip() for x in filas[0]])
+            return df
+        return pd.DataFrame(columns=cols_std)
+    except Exception:
+        if os.path.exists(HIST_FILE):
+            return pd.read_csv(HIST_FILE)
+        return pd.DataFrame(columns=cols_std)
+
+def guardar_bitacora_nube(df_full):
+    df_clean = df_full.fillna("").copy()
+    df_clean.columns = [str(x).strip() for x in df_clean.columns]
+    df_clean.to_csv(HIST_FILE, index=False)
+    rows = [df_clean.columns.tolist()] + df_clean.astype(str).values.tolist()
+    try:
+        requests.post(GSHEET_URL, json={"action": "replace", "rows": rows}, timeout=12)
+    except Exception:
+        pass
+
+def agregar_filas_nube(df_nuevas):
+    df_act = leer_bitacora_nube()
+    df_tot = pd.concat([df_act, df_nuevas], ignore_index=True) if not df_act.empty else df_nuevas
+    guardar_bitacora_nube(df_tot)
+
 if bd_local is not None and bd_visita is not None:
     equipos = bd_local.iloc[:, 0].tolist()
     st.sidebar.header("📅 Cartelera Oficial En Vivo")
@@ -482,6 +513,7 @@ try:
             col_g2.metric("🏆 Efectividad Real Histórica", f"{efectividad:.1f}%", f"{ganados} ganados de {len(resueltos)} resueltos")
 except FileNotFoundError:
     st.caption("Aún no tienes picks guardados en tu bitácora. Agrega partidos a tu mesa y presiona 'Guardar en Bitácora'.")
+
 
 
 
