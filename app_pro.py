@@ -506,8 +506,18 @@ if bd_local is not None and bd_visita is not None:
 
 st.divider()
 st.subheader("📈 Bitácora Histórica y Efectividad Real (Sincronizada en Google Sheets)")
-if st.button("🔄 Sincronizar ahora con Google Sheets"):
+b_sync1, b_sync2 = st.columns(2)
+if b_sync1.button("🔄 Sincronizar ahora con Google Sheets"):
     st.rerun()
+if b_sync2.button("🧹 Eliminar Picks Repetidos"):
+    hist_dup = leer_bitacora_nube()
+    if not hist_dup.empty and "Partido" in hist_dup.columns and "Pick" in hist_dup.columns:
+        antes = len(hist_dup)
+        hist_limpio = hist_dup.drop_duplicates(subset=["Partido", "Pick"], keep="first").reset_index(drop=True)
+        despues = len(hist_limpio)
+        guardar_bitacora_nube(hist_limpio)
+        st.success(f"✅ Se eliminaron {antes - despues} picks repetidos en Google Sheets.")
+        st.rerun()
 hist = leer_bitacora_nube()
 if not hist.empty:
     col_res = "Estado" if "Estado" in hist.columns else "Resultado"
