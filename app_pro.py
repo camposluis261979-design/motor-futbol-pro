@@ -533,15 +533,21 @@ if not hist.empty:
     m3.metric("Perdidos ❌", per)
     m4.metric("Efectividad Real", f"{win_rate:.1f}%")
 
+    hist_vista = hist.copy()
+    hist_vista["🗑️ Eliminar"] = False
     edited_df = st.data_editor(
-        hist,
-        column_config={col_res: st.column_config.SelectboxColumn(col_res, options=["⏳ Pendiente", "✅ Ganado", "❌ Perdido"], required=True)},
+        hist_vista,
+        column_config={
+            col_res: st.column_config.SelectboxColumn(col_res, options=["⏳ Pendiente", "✅ Ganado", "❌ Perdido"], required=True),
+            "🗑️ Eliminar": st.column_config.CheckboxColumn("🗑️ Eliminar", default=False)
+        },
         use_container_width=True,
         num_rows="dynamic"
     )
     if st.button("💾 Actualizar Resultados"):
-        guardar_bitacora_nube(edited_df)
-        st.success("✅ Sincronizado en Google Sheets (visible al instante en tu PC, iPad y Celular).")
+        df_guardar = edited_df[edited_df["🗑️ Eliminar"] == False].drop(columns=["🗑️ Eliminar"]).reset_index(drop=True)
+        guardar_bitacora_nube(df_guardar)
+        st.success("✅ Bitácora actualizada y sincronizada en Google Sheets (PC, iPad y Celular).")
         st.rerun()
 else:
     st.info("Aún no tienes picks en tu Google Sheet. Guarda una combinación desde la Mesa de Parleys.")
